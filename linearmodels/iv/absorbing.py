@@ -13,7 +13,6 @@ import hashlib
 from importlib.metadata import version
 from inspect import signature
 from math import isnan
-from types import ModuleType
 from typing import Any, DefaultDict, TypedDict, Union, cast
 import warnings
 
@@ -226,15 +225,15 @@ def _check_method(method: str) -> str:
     )
 
 
-def _import_within() -> ModuleType:
-    """Import within, which is an optional dependency, and check its version."""
+def _check_within() -> None:
+    """Raise an ImportError if within, which is optional, is missing or too old."""
     msg = (
         f'method="within" requires within-py {WITHIN_MIN_VERSION} or later, which is '
         f'an optional dependency. Install it using pip install "within-py>='
         f'{WITHIN_MIN_VERSION}".'
     )
     try:
-        import within  # noqa: PLC0415
+        import within  # noqa: F401, PLC0415
 
         # within does not have a __version__
         installed = version("within-py")
@@ -242,7 +241,6 @@ def _import_within() -> ModuleType:
         raise ImportError(msg) from exc
     if parse(installed) < parse(WITHIN_MIN_VERSION):
         raise ImportError(f"{msg} The installed version is {installed}.")
-    return within
 
 
 def _absorb_args(
@@ -280,40 +278,53 @@ def _is_nested(
 
 def _check_absorb_options(options: dict[str, Any], use_hdfe: bool, method: str) -> None:
     """
-    Raise a ValueError if options are those of the algorithm that is not used.
+    Raise a ValueError if options are those of an algorithm that is not used.
 
     Parameters
     ----------
     options : dict
         The options of the algorithm that absorbs the variables.
     use_hdfe : bool
-        Flag indicating that pyhdfe absorbs the variables and not LSMR.
+        Flag indicating that pyhdfe absorbs the variables. If it is False, within
+        absorbs them if method is "within", and LSMR if not.
     method : str
         The method that was passed to fit.
 
     Notes
     -----
     The algorithm depends on the method and the model, and "auto" uses HDFE if
-    it can. The options of LSMR that are passed to pyhdfe.create, and the options
-    of pyhdfe.create that are passed to lsmr, are a TypeError that does not
-    say why. The options of the two algorithms have different names. The
-    options of within are those of within.LsmrOptions, and "auto" never uses it.
+    it can. The options of an algorithm that are passed to another, such as those
+    of LSMR to pyhdfe.create, are a TypeError that does not say why. The options
+    of the algorithms have different names, except maxiter, which both LSMR and
+    within have.
     """
-    if method == "within":
-        within_names = set(signature(_import_within().LsmrOptions).parameters)
-        wrong = sorted(set(options).difference(within_names))
-        if wrong:
-            names = ", ".join(f"'{name}'" for name in wrong)
-            raise ValueError(
-                f"absorb_options contains options ({names}) that within.LsmrOptions "
-                "does not have. The variables are absorbed using within because "
-                'method is "within".'
-            )
-        return
     from pyhdfe import create  # noqa: PLC0415
 
     lsmr_names = set(signature(lsmr).parameters) - {"A", "b"}
     hdfe_names = set(signature(create).parameters) - {"ids"}
+    # The parameters of within.LsmrOptions, which may not be installed, except maxiter,
+    # which is also an option of LSMR
+    within_names = {"tol", "local_size"}
+    if method == "within":
+        wrong = sorted(set(options).intersection(lsmr_names | hdfe_names) - {"maxiter"})
+        if wrong:
+            names = ", ".join(f"'{name}'" for name in wrong)
+            raise ValueError(
+                "absorb_options contains options of scipy.sparse.linalg.lsmr or "
+                f"pyhdfe.create ({names}) that within.LsmrOptions does not have. The "
+                'variables are absorbed using within because method is "within". Use '
+                "options of within.LsmrOptions or remove them."
+            )
+        return
+    wrong = sorted(set(options).intersection(within_names))
+    if wrong:
+        names = ", ".join(f"'{name}'" for name in wrong)
+        used = "pyhdfe.create" if use_hdfe else "scipy.sparse.linalg.lsmr"
+        raise ValueError(
+            f"absorb_options contains options of within.LsmrOptions ({names}) that "
+            f'{used} does not have. method is "{method}", which does not use within. '
+            'Use method="within" to absorb the variables using within.'
+        )
     wrong = sorted(set(options).intersection(lsmr_names if use_hdfe else hdfe_names))
     if not wrong:
         return
@@ -446,12 +457,14 @@ def _within_effect(cat: DataFrame, cont: DataFrame) -> Any:
     within.Effect
         The effect, which has either an intercept or slopes in each category.
     """
+    import within  # noqa: PLC0415
+
     if cat.shape[1]:
         codes = asarray(category_product(cat).cat.codes).astype(uint32)
     else:
         codes = zeros(cont.shape[0], dtype=uint32)
     slopes = [ascontiguousarray(cont[col], dtype=float) for col in cont]
-    return _import_within().Effect(codes, intercept=not slopes, slopes=slopes)
+    return within.Effect(codes, intercept=not slopes, slopes=slopes)
 
 
 def _within_annihilate(
@@ -491,33 +504,42 @@ def _within_annihilate(
     RuntimeError
         If within does not converge. pyhdfe also raises it.
     """
-    within = _import_within()
+    import within  # noqa: PLC0415
+
     y = asfortranarray(y)
+    resids = empty_like(y)
     cache: dict[str, ndarray] = {}
+    digests: list[str] = []
+    new = list(range(y.shape[1]))
     if use_cache:
         cache = _VARIABLE_CACHE[("within", x_hash, _options_key(options))]
-    digests = []
-    for i in range(y.shape[1]):
-        hasher = Hasher()
-        hasher.update(memoryview(y[:, i]))
-        digests.append(hasher.hexdigest())
-    new = [i for i, digest in enumerate(digests) if digest not in cache]
-    if new:
-        result = within.solve_batch(
-            effects,
-            asfortranarray(y[:, new]),
-            weights=weights,
-            options=within.LsmrOptions(**options),
+        for i in range(y.shape[1]):
+            hasher = Hasher()
+            hasher.update(memoryview(y[:, i]))
+            digests.append(hasher.hexdigest())
+            if digests[i] in cache:
+                resids[:, i] = cache[digests[i]]
+        new = [i for i in new if digests[i] not in cache]
+    if not new:
+        return resids
+
+    # The variables are absorbed together since they share the setup
+    result = within.solve_batch(
+        effects,
+        asfortranarray(y[:, new]),
+        weights=weights,
+        options=within.LsmrOptions(**options),
+    )
+    if not all(result.converged):
+        raise RuntimeError(
+            f"within failed to converge after {max(result.iterations)} iterations. "
+            "Use absorb_options to increase maxiter or tol."
         )
-        if not all(result.converged):
-            raise RuntimeError(
-                "within failed to converge after "
-                f"{max(result.iterations)} iterations. Use absorb_options to increase "
-                "maxiter or tol."
-            )
-        for loc, i in enumerate(new):
-            cache[digests[i]] = result.demeaned[:, loc].copy()
-    return column_stack([cache[digest] for digest in digests])
+    resids[:, new] = result.demeaned
+    if use_cache:
+        for i in new:
+            cache[digests[i]] = resids[:, i].copy()
+    return resids
 
 
 def category_product(cats: linearmodels.typing.AnyPandas) -> Series:
@@ -1027,7 +1049,7 @@ class AbsorbingRegressor:
         return self._regressors()
 
     @property
-    def within_effects(self) -> list[Any]:
+    def _within_effects(self) -> list[Any]:
         """Return the regressors, which are not weighted, as a list of within.Effect."""
         effects = []
         none = DataFrame(index=arange(0))
@@ -1489,7 +1511,7 @@ class AbsorbingLS:
                 # within uses the weights, and so the variables are not weighted
                 dep_exog = column_stack((self._dependent.ndarray, self._exog.ndarray))
                 resid = root_w * _within_annihilate(
-                    areg.within_effects,
+                    areg._within_effects,
                     dep_exog.astype(float, copy=False),
                     None if weights is None else weights.ravel().astype(float),
                     use_cache,
@@ -1645,9 +1667,8 @@ class AbsorbingLS:
             on the method used to absorb the absorbed regressors. The options have
             to be those of the algorithm that is used, which is HDFE if method is
             "auto" and the model can be absorbed using it. A ValueError is raised for
-            options of LSMR if the variables are absorbed using HDFE, for options
-            of pyhdfe.create if they are absorbed using LSMR, and for options that
-            within.LsmrOptions does not have if they are absorbed using within.
+            options of one of the other algorithms, for example those of LSMR if the
+            variables are absorbed using HDFE.
         use_cache : bool, optional
             Flag indicating whether the variables, once purged from the
             absorbed variables and interactions, should be stored in the cache,
@@ -1776,7 +1797,7 @@ class AbsorbingLS:
         check_cov_config(cov_config, cov_type, _LS_COV_KEYS, KERNEL_LOOKUP)
         method = _check_method(method)
         if method == "within":
-            _import_within()  # Raise before the state of the model changes
+            _check_within()  # Raise before the state of the model changes
         if lsmr_options and absorb_options is None:
             # The options are options of LSMR, so only LSMR can use them
             if method in ("hdfe", "within"):
