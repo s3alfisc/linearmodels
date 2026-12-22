@@ -484,6 +484,15 @@ two effects when you want panel-style output and inference that matches Stata's
 ``xtreg``, and to use ``AbsorbingLS`` for more than two effects, for effects
 interacted with continuous variables, and for models with very many groups.
 
+The ``method`` argument of :meth:`~linearmodels.iv.absorbing.AbsorbingLS.fit`
+selects the algorithm that absorbs the variables. The default is a good choice for
+most models. If fitting a large model is slow, try ``method="within"``, which needs
+the optional package `within <https://github.com/py-econometrics/within>`_
+(``pip install "within-py>=0.5.0"``). It helps most when the effects are only loosely
+connected, for example if workers only move between a few neighboring firms, so that
+the other algorithms need many iterations. ``method="lsmr"`` can be faster if hundreds
+of continuous variables are absorbed.
+
 .. _iv-many-dummies:
 
 Models with Many Dummy Variables

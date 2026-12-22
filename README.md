@@ -202,6 +202,7 @@ the other dependencies.
 -   mypy_extensions (0.4+)
 -   packaging
 -   xarray (0.16+, optional)
+-   within-py (0.5.0+, optional)
 
 ### Building from source
 

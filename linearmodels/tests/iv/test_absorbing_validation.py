@@ -1,8 +1,8 @@
 """
 Validation and messages of AbsorbingLS and the IV models.
 
-* AbsorbingLS.fit accepts the methods "auto", "hdfe" and "lsmr", whatever their case,
-  and nothing else. It used LSMR for any other name.
+* AbsorbingLS.fit accepts the methods "auto", "hdfe", "lsmr" and "within", whatever
+  their case, and nothing else. It used LSMR for any other name.
 * The FutureWarning of lsmr_options says what to use instead, which needs a method on
   models that can use HDFE.
 * Interaction.drop modifies the instance, and nobs must be the number of observations
@@ -62,7 +62,8 @@ def spy_lsmr(monkeypatch):
 def test_unknown_method(data, method):
     y, x, cats = data
     mod = AbsorbingLS(y, x, absorb=cats)
-    with pytest.raises(ValueError, match=r'one of "auto", "hdfe" or "lsmr"') as info:
+    msg = 'one of "auto", "hdfe", "lsmr" or "within"'
+    with pytest.raises(ValueError, match=msg) as info:
         mod.fit(method=method)
     assert repr(method) in str(info.value)
     # The model is not affected by the failed call

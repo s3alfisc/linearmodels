@@ -27,6 +27,11 @@ be added to 7.1. 7.2 also contains the fixes below.
   estimators (:issue:`823`, :issue:`850`, :issue:`870`).
 - ``fit`` of ``IV2SLS`` and ``IVLIML`` decomposes the instruments once instead of three
   times (:issue:`870`).
+- ``AbsorbingLS.fit`` accepts ``method="within"``, which absorbs the variables using
+  `within <https://github.com/py-econometrics/within>`_, an optional dependency
+  (``pip install "within-py>=0.5.0"``). It can absorb the same models as
+  ``method="lsmr"``, and ``absorb_options`` are passed to ``within.LsmrOptions``. The
+  default method does not use it (:issue:`714`).
 
 .. rubric:: Changes that alter results
 
@@ -58,6 +63,10 @@ be added to 7.1. 7.2 also contains the fixes below.
   are 1, which is the case without weights or with constant weights. This reduces the
   memory that a model uses by about a third (:issue:`607`, :issue:`862`,
   :issue:`865`).
+- ``AbsorbingLS`` with ``interactions`` that contain only categorical variables no longer
+  uses the cached variables of another model whose interactions differ. The cache did not
+  distinguish these interactions, so that the second model that was fit using LSMR could
+  have the wrong estimates unless ``use_cache=False``.
 
 .. rubric:: Documentation and maintenance
 
