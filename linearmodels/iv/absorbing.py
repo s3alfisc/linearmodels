@@ -1661,6 +1661,8 @@ class AbsorbingLS:
               which can absorb the same models as LSMR. It is an optional dependency
               (``pip install "within-py>=0.5.0"``) that "auto" never uses.
 
+              .. versionadded:: 7.2
+
         absorb_options : dict, optional
             Dictionary of options to pass to the absorber. Passed to
             scipy.sparse.linalg.lsmr, pyhdfe.create or within.LsmrOptions depending
