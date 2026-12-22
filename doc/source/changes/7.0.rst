@@ -29,9 +29,9 @@ be added to 7.1. 7.2 also contains the fixes below.
   times (:issue:`870`).
 - ``AbsorbingLS.fit`` accepts ``method="within"``, which absorbs the variables using
   `within <https://github.com/py-econometrics/within>`_, an optional dependency
-  (``pip install within-py``). It can absorb the same models as ``method="lsmr"``, and
-  ``absorb_options`` are passed to ``within.LsmrOptions``. The default method does not
-  use it.
+  (``pip install "within-py>=0.5.0"``). It can absorb the same models as
+  ``method="lsmr"``, and ``absorb_options`` are passed to ``within.LsmrOptions``. The
+  default method does not use it.
 
 .. rubric:: Changes that alter results
 

@@ -10,6 +10,7 @@ from collections import defaultdict
 from collections.abc import Hashable, Iterable, Mapping
 from copy import deepcopy
 import hashlib
+from importlib.metadata import version
 from inspect import signature
 from math import isnan
 from types import ModuleType
@@ -43,6 +44,7 @@ from numpy import (
     zeros,
 )
 from numpy.linalg import lstsq
+from packaging.version import parse
 from pandas import Categorical, CategoricalDtype, DataFrame, Series
 from pandas.api.types import is_numeric_dtype
 import scipy.sparse as sp
@@ -93,6 +95,9 @@ try:
     HAVE_XXHASH = True
 except ImportError:
     pass
+
+# The oldest version of within-py, which is optional, that method="within" can use
+WITHIN_MIN_VERSION = "0.5.0"
 
 
 def _non_negative(r2: float) -> float:
@@ -222,14 +227,21 @@ def _check_method(method: str) -> str:
 
 
 def _import_within() -> ModuleType:
-    """Import within, which is an optional dependency."""
+    """Import within, which is an optional dependency, and check its version."""
+    msg = (
+        f'method="within" requires within-py {WITHIN_MIN_VERSION} or later, which is '
+        f'an optional dependency. Install it using pip install "within-py>='
+        f'{WITHIN_MIN_VERSION}".'
+    )
     try:
         import within  # noqa: PLC0415
+
+        # within does not have a __version__
+        installed = version("within-py")
     except ImportError as exc:
-        raise ImportError(
-            'method="within" requires the optional dependency within-py. Install it '
-            "using pip install within-py."
-        ) from exc
+        raise ImportError(msg) from exc
+    if parse(installed) < parse(WITHIN_MIN_VERSION):
+        raise ImportError(f"{msg} The installed version is {installed}.")
     return within
 
 
@@ -1625,7 +1637,7 @@ class AbsorbingLS:
               if the model is weighted.
             * "within" - Use `within <https://github.com/py-econometrics/within>`_,
               which can absorb the same models as LSMR. It is an optional dependency
-              (``pip install within-py``) that "auto" never uses.
+              (``pip install "within-py>=0.5.0"``) that "auto" never uses.
 
         absorb_options : dict, optional
             Dictionary of options to pass to the absorber. Passed to
@@ -1690,7 +1702,7 @@ class AbsorbingLS:
             If ``method`` is "hdfe" and the model cannot be absorbed using HDFE, or if
             ``method`` is "within" and within does not converge.
         ImportError
-            If ``method`` is "within" and within is not installed.
+            If ``method`` is "within" and within-py 0.5.0 or later is not installed.
         Exception
             An ``AbsorbingEffectError``, which is defined in
             ``linearmodels.panel.utility``, if a variable in ``exog`` is absorbed by
