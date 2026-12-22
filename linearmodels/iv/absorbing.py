@@ -715,8 +715,9 @@ class Interaction:
         -------
         list of tuple of str
             The sorted hashes of the interactions of the categorical variables
-            with each continuous variable. Inputs that produce the same fit when
-            they are used as regressors have the same hash.
+            with each continuous variable, or the hash of the categorical variables
+            if there are no continuous variables. Inputs that produce the same fit
+            when they are used as regressors have the same hash.
         """
         # Sorted hashes of any categoricals
         hasher = Hasher()
@@ -736,6 +737,9 @@ class Interaction:
             hasher.update(memoryview(ascontiguousarray(cont[col].to_numpy()).data))
             hashes.append((*sorted_hashes, hasher.hexdigest()))
             hasher.reset()
+        if sorted_hashes and not hashes:
+            # The dummy variables of the categories, without a continuous variable
+            hashes.append(sorted_hashes)
 
         return sorted(hashes)
 

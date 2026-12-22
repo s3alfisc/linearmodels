@@ -58,6 +58,10 @@ be added to 7.1. 7.2 also contains the fixes below.
   are 1, which is the case without weights or with constant weights. This reduces the
   memory that a model uses by about a third (:issue:`607`, :issue:`862`,
   :issue:`865`).
+- ``AbsorbingLS`` with ``interactions`` that contain only categorical variables no longer
+  uses the cached variables of another model whose interactions differ. The cache did not
+  distinguish these interactions, so that the second model that was fit using LSMR could
+  have the wrong estimates unless ``use_cache=False``.
 
 .. rubric:: Documentation and maintenance
 
